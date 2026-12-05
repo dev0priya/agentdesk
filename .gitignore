@@ -1,0 +1,53 @@
+# Python & Virtual Environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment Variables (preserve sanitized .env.example)
+.env
+.env.*
+!.env.example
+
+# Local Databases
+chatbot_memory.db
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/
+*.log
+
+# Node / Frontend / Cloudflare Build Artifacts
+node_modules/
+.next/
+.open-next/
+.wrangler/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Certificates & Private Keys
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# OS & Editor Temporary Files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
