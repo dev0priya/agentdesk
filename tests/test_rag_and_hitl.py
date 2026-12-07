@@ -471,3 +471,107 @@ def test_rag_plus_hitl_document_deletion(tmp_path, monkeypatch):
         )
         assert resumed["messages"][-1].content == "The document has been deleted."
         assert get_documents(thread_id="rag-hitl-1") == []
+
+
+def test_chatbot_receives_document_ids_and_strips_pre_tool_reasoning(tmp_path, monkeypatch):
+    db_path = _setup_temp_db(tmp_path, monkeypatch)
+    monkeypatch.setattr("app.rag.processor.embed_texts", _deterministic_embed)
+    monkeypatch.setattr("app.rag.retriever.embed_query", _deterministic_embed_query)
+
+    doc = process_and_store_document(
+        "policy.txt", b"Confidential policy content.", thread_id="doc-del-sanitize"
+    )
+    seen_system_prompts = []
+
+    def chat_handler(messages, call_num):
+        seen_system_prompts.append(str(messages[0].content))
+        tool_msgs = [m for m in messages if isinstance(m, ToolMessage)]
+        if not tool_msgs:
+            return AIMessage(
+                content="<think>Let me select document_id</think>I need to call delete_uploaded_document. The tool will pause for approval.",
+                tool_calls=[
+                    {
+                        "id": "del_doc_sanitize_1",
+                        "name": "delete_uploaded_document",
+                        "args": {"document_id": doc["id"]},
+                    }
+                ],
+            )
+        return AIMessage(
+            content="<think>Done</think>Deletion was cancelled; your document is still available."
+        )
+
+    monkeypatch.setattr(nodes, "llm_with_tools", FakeLLM(chat_handler))
+
+    with SqliteSaver.from_conn_string(db_path) as checkpointer:
+        graph = build_graph(checkpointer=checkpointer)
+        config = {"configurable": {"thread_id": "doc-del-sanitize"}}
+
+        paused = graph.invoke(
+            {"messages": [HumanMessage(content="Delete policy.txt")]},
+            config=config,
+        )
+        assert "__interrupt__" in paused
+        assert doc["id"] in seen_system_prompts[0]
+        assert "policy.txt" in seen_system_prompts[0]
+
+        # Pre-tool-call planning text must be stripped on tool-calling AIMessage
+        tool_ai_msg = next(
+            m for m in paused["messages"] if isinstance(m, AIMessage) and getattr(m, "tool_calls", None)
+        )
+        assert tool_ai_msg.content == ""
+
+        # Reject and verify document is preserved and <think> tags are stripped on final response
+        from app.database.db import get_pending_approvals_for_thread, resolve_approval_request
+
+        pending = get_pending_approvals_for_thread("doc-del-sanitize")[0]
+        resolve_approval_request(pending["id"], "doc-del-sanitize", "rejected")
+        resumed = graph.invoke(
+            Command(resume={"approval_id": pending["id"], "decision": "rejected"}),
+            config=config,
+        )
+        final_text = resumed["messages"][-1].content
+        assert "<think>" not in final_text
+        assert "Deletion was cancelled" in final_text
+        assert len(get_documents(thread_id="doc-del-sanitize")) == 1
+
+
+def test_sse_stream_filters_think_blocks_and_tool_chunks(tmp_path, monkeypatch):
+    _setup_temp_db(tmp_path, monkeypatch)
+    from langchain_core.messages import AIMessageChunk
+    from app.api.routes import create_streaming_response
+    from app.database.db import create_conversation
+
+    tid = create_conversation("SSE Sanitize Test")
+
+    class FakeStreamGraph:
+        def stream(self, _input, config=None, stream_mode=None):
+            yield ("messages", (AIMessageChunk(content="<th"), {"langgraph_node": "chatbot"}))
+            yield ("messages", (AIMessageChunk(content="ink>hidden reasoning</think>Visible "), {"langgraph_node": "chatbot"}))
+            yield ("messages", (AIMessageChunk(content="answer"), {"langgraph_node": "chatbot"}))
+            yield (
+                "messages",
+                (
+                    AIMessageChunk(
+                        content="I need to call delete_uploaded_document",
+                        tool_call_chunks=[{"name": "delete_uploaded_document", "args": "{}", "id": "tc1", "index": 0}],
+                    ),
+                    {"langgraph_node": "chatbot"},
+                ),
+            )
+
+    async def _collect():
+        resp = create_streaming_response(FakeStreamGraph(), tid, "hi", user_id="u1")
+        chunks = []
+        async for chunk in resp.body_iterator:
+            chunks.append(chunk.decode("utf-8") if isinstance(chunk, bytes) else chunk)
+        return "".join(chunks)
+
+    import asyncio
+
+    body = asyncio.run(_collect())
+    assert "hidden reasoning" not in body
+    assert "I need to call delete_uploaded_document" not in body
+    assert "Visible " in body
+    assert "answer" in body
+    assert "data: [DONE]" in body

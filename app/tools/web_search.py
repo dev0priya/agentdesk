@@ -81,6 +81,13 @@ def _classify_search_exception(error: Exception) -> WebSearchError:
     )
 
 
+def _get_tavily_api_key() -> str:
+    raw = (settings.TAVILY_API_KEY or "").strip().strip('"').strip("'").strip()
+    if not raw or raw.lower().startswith(("your-", "replace-", "placeholder", "changeme")):
+        return ""
+    return raw
+
+
 def web_search(
     query: str,
     max_results: int = 5,
@@ -99,14 +106,15 @@ def web_search(
             error_type="invalid_query",
         )
 
-    if not settings.TAVILY_API_KEY:
+    api_key = _get_tavily_api_key()
+    if not api_key:
         raise WebSearchError(
             "Web search is not configured.",
             error_type="configuration_error",
         )
 
     try:
-        client = TavilyClient(api_key=settings.TAVILY_API_KEY)
+        client = TavilyClient(api_key=api_key)
         response = client.search(
             query=query.strip(),
             search_depth="basic",

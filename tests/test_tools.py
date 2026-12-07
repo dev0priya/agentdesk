@@ -146,3 +146,45 @@ def test_web_search_missing_api_key(monkeypatch):
         assert False, "Expected WebSearchError"
     except WebSearchError as err:
         assert err.error_type == "configuration_error"
+
+
+def test_web_search_rejects_whitespace_and_placeholder_api_key(monkeypatch):
+    for bad_key in ("   ", '""', "your-tavily-api-key", "placeholder-key"):
+        monkeypatch.setattr("app.tools.web_search.settings.TAVILY_API_KEY", bad_key)
+        try:
+            web_search("hello")
+            assert False, f"Expected WebSearchError for {bad_key!r}"
+        except WebSearchError as err:
+            assert err.error_type == "configuration_error"
+
+
+def test_web_search_strips_quotes_and_whitespace_from_api_key(monkeypatch):
+    captured = {}
+    monkeypatch.setattr("app.tools.web_search.settings.TAVILY_API_KEY", '  "tvly-clean-key"  ')
+
+    mock_client = MagicMock()
+    mock_client.search.return_value = {"results": []}
+
+    def fake_client(api_key):
+        captured["api_key"] = api_key
+        return mock_client
+
+    monkeypatch.setattr("app.tools.web_search.TavilyClient", fake_client)
+    assert web_search("latest news") == []
+    assert captured["api_key"] == "tvly-clean-key"
+
+
+def test_internet_search_403_authentication_failure(monkeypatch):
+    monkeypatch.setattr("app.tools.web_search.settings.TAVILY_API_KEY", "tvly-bad-key")
+
+    class InvalidAPIKeyError(Exception):
+        pass
+
+    mock_client = MagicMock()
+    mock_client.search.side_effect = InvalidAPIKeyError("403 Forbidden")
+    monkeypatch.setattr("app.tools.web_search.TavilyClient", lambda api_key: mock_client)
+
+    data = json.loads(internet_search.invoke({"query": "news"}))
+    assert data["error_type"] == "authentication_error"
+    assert "Web search authentication failed" in data["error"]
+    assert "tvly-bad-key" not in data["error"]

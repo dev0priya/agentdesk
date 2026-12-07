@@ -549,12 +549,19 @@ export default function Home() {
 
       const data = await response.json();
 
+      const stripReasoningTags = (text: string): string =>
+        text
+          .replace(/<think>[\s\S]*?<\/think>/gi, "")
+          .replace(/<think>[\s\S]*$/gi, "")
+          .trim();
+
       const normalizeHistoryContent = (rawContent: unknown): string => {
         if (typeof rawContent === "string") {
-          return rawContent;
+          return stripReasoningTags(rawContent);
         }
         if (Array.isArray(rawContent)) {
-          return rawContent
+          return stripReasoningTags(
+            rawContent
             .map((part) => {
               if (typeof part === "string") return part;
               if (
@@ -567,7 +574,8 @@ export default function Home() {
               }
               return "";
             })
-            .join("");
+            .join("")
+          );
         }
         return "";
       };

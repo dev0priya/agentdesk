@@ -135,6 +135,45 @@ def create_streaming_response(
     def generate_response():
 
         announced_tools = set()
+        in_think_block = False
+        pending_tag_buffer = ""
+
+        def filter_stream_text(chunk_text: str) -> str:
+            nonlocal in_think_block, pending_tag_buffer
+            text_buf = pending_tag_buffer + chunk_text
+            pending_tag_buffer = ""
+            output_parts: list[str] = []
+
+            while text_buf:
+                if in_think_block:
+                    end_idx = text_buf.lower().find("</think>")
+                    if end_idx != -1:
+                        text_buf = text_buf[end_idx + len("</think>") :]
+                        in_think_block = False
+                    else:
+                        # Keep a small suffix in case </think> spans chunks.
+                        if len(text_buf) > 8:
+                            pending_tag_buffer = text_buf[-8:]
+                        else:
+                            pending_tag_buffer = text_buf
+                        text_buf = ""
+                else:
+                    start_idx = text_buf.lower().find("<think>")
+                    if start_idx != -1:
+                        output_parts.append(text_buf[:start_idx])
+                        text_buf = text_buf[start_idx + len("<think>") :]
+                        in_think_block = True
+                    else:
+                        # Hold back potential partial "<think>" prefix at chunk end.
+                        partial_idx = text_buf.rfind("<")
+                        if partial_idx != -1 and "<think>".startswith(text_buf[partial_idx:].lower()):
+                            output_parts.append(text_buf[:partial_idx])
+                            pending_tag_buffer = text_buf[partial_idx:]
+                        else:
+                            output_parts.append(text_buf)
+                        text_buf = ""
+
+            return "".join(output_parts)
 
         def send_event(data):
             return f"data: {json.dumps(data)}\n\n"
@@ -211,15 +250,19 @@ def create_streaming_response(
                                     "thread_id": thread_id,
                                 })
 
-                        # Stream only AI text.
+                        # Stream only non-tool, non-reasoning AI text.
+                        if tool_call_chunks:
+                            continue
+
                         content = message_chunk.content
 
                         if isinstance(content, str) and content:
-
-                            yield send_event({
-                                "token": content,
-                                "thread_id": thread_id,
-                            })
+                            clean_token = filter_stream_text(content)
+                            if clean_token:
+                                yield send_event({
+                                    "token": clean_token,
+                                    "thread_id": thread_id,
+                                })
 
                         elif isinstance(content, list):
 
@@ -230,11 +273,12 @@ def create_streaming_response(
                                     and part.get("type") == "text"
                                     and part.get("text")
                                 ):
-
-                                    yield send_event({
-                                        "token": part["text"],
-                                        "thread_id": thread_id,
-                                    })
+                                    clean_token = filter_stream_text(part["text"])
+                                    if clean_token:
+                                        yield send_event({
+                                            "token": clean_token,
+                                            "thread_id": thread_id,
+                                        })
 
                     # 4. Handle ToolNode execution results.
                     elif node_name == "tools":
@@ -504,13 +548,21 @@ def get_conversation_history(
                 detail="Conversation not found",
             )
 
-        history = [
-            {
-                "role": msg.type,
-                "content": msg.content,
-            }
-            for msg in state.values.get("messages", [])
-        ]
+        history = []
+        for msg in state.values.get("messages", []):
+            if msg.type in ("tool", "system"):
+                continue
+            if getattr(msg, "tool_calls", None):
+                continue
+            raw_content = msg.content
+            if isinstance(raw_content, str):
+                cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw_content, flags=re.IGNORECASE)
+                cleaned = re.sub(r"<think>[\s\S]*$", "", cleaned, flags=re.IGNORECASE).strip()
+                if not cleaned:
+                    continue
+                history.append({"role": msg.type, "content": cleaned})
+            else:
+                history.append({"role": msg.type, "content": raw_content})
 
         return {
             "thread_id": thread_id,

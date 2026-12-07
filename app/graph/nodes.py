@@ -519,7 +519,16 @@ def approval_gate_node(state: ChatState, config: RunnableConfig | None = None):
     }
 
 
-def chatbot(state: ChatState):
+def _strip_reasoning_text(text: str) -> str:
+    """Remove <think>...</think> reasoning blocks from model text output."""
+    if not text:
+        return ""
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"<think>[\s\S]*$", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
+
+
+def chatbot(state: ChatState, config: RunnableConfig | None = None):
     """
     Chat node with tool calling support.
     Can return either a final AI response or tool calls.
@@ -535,15 +544,39 @@ def chatbot(state: ChatState):
     system_prompt = (
         "You are a helpful AI assistant. "
         "Give clear, accurate and useful answers.\n\n"
-        "HUMAN-IN-THE-LOOP APPROVAL POLICY:\n"
-        "- Protected tools (such as `execute_sensitive_action` and `delete_uploaded_document`) "
-        "are automatically paused by the system's approval gate before execution.\n"
-        "- If a user asks to perform a sensitive or protected action—even if they mention "
-        "requiring approval or not executing until approved—you MUST invoke the appropriate "
-        "tool directly so the system can pause and present the approval prompt to the user. "
-        "Do NOT ask for approval in plain text instead of calling the tool.\n\n"
+        "TOOL & PROTECTED ACTION RULES:\n"
+        "- When an action requires a registered tool (such as `execute_sensitive_action` or "
+        "`delete_uploaded_document`), call the tool directly with the required arguments.\n"
+        "- Do NOT narrate internal planning, tool selection, approval mechanics, or step-by-step "
+        "reasoning to the user.\n"
+        "- Do NOT emit hidden reasoning blocks or repeat instructions.\n"
+        "- If the user asks to delete an uploaded document and it is ambiguous which file to delete, "
+        "ask one brief clarifying question listing only the filenames.\n\n"
         f"{RESPONSE_FORMAT_INSTRUCTIONS}"
     )
+
+    configurable = (config.get("configurable") or {}) if config else {}
+    thread_id = configurable.get("thread_id")
+    user_id = configurable.get("user_id")
+    try:
+        available_docs = (
+            get_documents(thread_id=thread_id, user_id=user_id)
+            if (user_id is not None or thread_id is not None)
+            else []
+        )
+    except Exception:
+        available_docs = []
+
+    if available_docs:
+        doc_lines = "\n".join(
+            f'- filename="{doc.get("filename", "")}" | document_id="{doc.get("id", "")}" | status="{doc.get("status", "")}"'
+            for doc in available_docs[:20]
+        )
+        system_prompt += (
+            "\n\nAVAILABLE UPLOADED DOCUMENTS:\n"
+            f"{doc_lines}\n"
+            "Use the exact `document_id` above if the user asks to delete a specific uploaded document."
+        )
 
     messages = state.get("messages", [])
     search_results = state.get("search_results", [])
@@ -671,6 +704,12 @@ def chatbot(state: ChatState):
 
     # Invoke the selected LLM.
     response = active_llm.invoke(prompt)
+
+    # Never persist pre-tool-call planning/reasoning text on tool-calling AIMessages.
+    if getattr(response, "tool_calls", None):
+        response.content = ""
+    elif isinstance(getattr(response, "content", None), str):
+        response.content = _strip_reasoning_text(response.content)
 
     # Mark completion only when no tool call is requested.
     if not getattr(response, "tool_calls", None):
