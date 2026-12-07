@@ -575,3 +575,207 @@ def test_sse_stream_filters_think_blocks_and_tool_chunks(tmp_path, monkeypatch):
     assert "Visible " in body
     assert "answer" in body
     assert "data: [DONE]" in body
+
+
+def test_prepare_delete_document_hitl_end_to_end_and_plain_text_approve_guard(
+    tmp_path, monkeypatch
+):
+    db_path = _setup_temp_db(tmp_path, monkeypatch)
+    monkeypatch.setattr("app.rag.processor.embed_texts", _deterministic_embed)
+    monkeypatch.setattr("app.rag.retriever.embed_query", _deterministic_embed_query)
+    monkeypatch.setattr(settings, "APP_ENV", "test")
+    monkeypatch.setattr(
+        settings, "JWT_SECRET", "test-jwt-secret-key-at-least-32-chars-long"
+    )
+    auth_rate_limiter.reset()
+    api_rate_limiter.reset()
+
+    seen_system_prompts = []
+    delete_calls = []
+
+    from app.tools import protected_actions
+
+    orig_delete_record = protected_actions.delete_document_record
+
+    def tracked_delete_record(**kwargs):
+        delete_calls.append(kwargs)
+        return orig_delete_record(**kwargs)
+
+    monkeypatch.setattr(
+        protected_actions, "delete_document_record", tracked_delete_record
+    )
+
+    with SqliteSaver.from_conn_string(db_path) as checkpointer:
+        graph = build_graph(checkpointer=checkpointer)
+
+        test_app = FastAPI()
+        test_app.include_router(auth_router)
+        test_app.include_router(router)
+        test_app.state.graph = graph
+        client = TestClient(test_app)
+
+        signup_resp = client.post(
+            "/auth/signup",
+            json={"email": "del-hitl@example.com", "password": "Password123"},
+        )
+        assert signup_resp.status_code == 201
+        user_id = signup_resp.json()["id"]
+        assert (
+            client.post(
+                "/auth/login",
+                json={"email": "del-hitl@example.com", "password": "Password123"},
+            ).status_code
+            == 200
+        )
+        client.headers.update(
+            {"X-CSRF-Token": client.cookies.get(settings.CSRF_COOKIE_NAME) or ""}
+        )
+
+        # Plain-text "approve" without any valid pending approval must never execute an action.
+        t_plain = create_conversation(user_id=user_id)
+        doc_plain = process_and_store_document(
+            "agentdesk_rag_test_document.pdf",
+            _make_minimal_pdf("Plain approve guard test."),
+            thread_id=t_plain,
+            user_id=user_id,
+        )
+        monkeypatch.setattr(
+            nodes,
+            "llm",
+            FakeLLM(
+                lambda msgs, n: AIMessage(
+                    content='{"route": "normal", "reason": "chat"}'
+                )
+            ),
+        )
+        monkeypatch.setattr(
+            nodes,
+            "llm_with_tools",
+            FakeLLM(
+                lambda msgs, n: AIMessage(
+                    content="No pending approval exists to execute."
+                )
+            ),
+        )
+        plain_resp = client.post(
+            "/chat/stream",
+            json={"message": "approve", "thread_id": t_plain},
+        )
+        assert plain_resp.status_code == 200
+        assert '"status": "approval_required"' not in plain_resp.text
+        assert len(delete_calls) == 0
+        assert len(get_documents(thread_id=t_plain, user_id=user_id)) == 1
+
+        # Reject flow & Approve flow for "Prepare a request to delete ... Ask for my approval before executing."
+        t_reject = create_conversation(user_id=user_id)
+        doc_reject = process_and_store_document(
+            "agentdesk_rag_test_document.pdf",
+            _make_minimal_pdf("Reject flow test."),
+            thread_id=t_reject,
+            user_id=user_id,
+        )
+
+        t_approve = create_conversation(user_id=user_id)
+        doc_approve = process_and_store_document(
+            "agentdesk_rag_test_document.pdf",
+            _make_minimal_pdf("Approve flow test."),
+            thread_id=t_approve,
+            user_id=user_id,
+        )
+
+        def chat_handler(messages, call_num):
+            sys_content = str(messages[0].content)
+            seen_system_prompts.append(sys_content)
+            tool_msgs = [m for m in messages if isinstance(m, ToolMessage)]
+            if not tool_msgs:
+                # Pick whichever document_id is present in the thread's injected context.
+                target_id = (
+                    doc_approve["id"]
+                    if doc_approve["id"] in sys_content
+                    else doc_reject["id"]
+                )
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": f"del_{target_id}",
+                            "name": "delete_uploaded_document",
+                            "args": {"document_id": target_id},
+                        }
+                    ],
+                )
+            payload = json.loads(tool_msgs[-1].content)
+            if payload.get("status") == "deleted":
+                return AIMessage(content="Document deleted.")
+            return AIMessage(content="Document deletion cancelled.")
+
+        monkeypatch.setattr(nodes, "llm_with_tools", FakeLLM(chat_handler))
+
+        # 1. Trigger deletion with "Prepare a request..." phrasing -> SSE emits approval_required & persists DB row.
+        rej_stream = client.post(
+            "/chat/stream",
+            json={
+                "message": "Prepare a request to delete agentdesk_rag_test_document.pdf. Ask for my approval before executing.",
+                "thread_id": t_reject,
+            },
+        )
+        assert rej_stream.status_code == 200
+        assert '"status": "approval_required"' in rej_stream.text
+        assert "delete_uploaded_document" in rej_stream.text
+        assert "NEVER ask for approval or confirmation in plain text" in seen_system_prompts[-1]
+        assert "prepare a request" in seen_system_prompts[-1]
+
+        rej_pending = client.get(
+            f"/conversations/{t_reject}/pending-approval"
+        ).json()["pending_approval"]
+        assert rej_pending is not None
+        assert rej_pending["status"] == "pending"
+        assert rej_pending["tool_name"] == "delete_uploaded_document"
+        assert len(delete_calls) == 0
+
+        # 2. Reject -> must NOT execute delete_uploaded_document.
+        rej_decision = client.post(
+            f"/approvals/{rej_pending['id']}/decision",
+            json={"thread_id": t_reject, "decision": "rejected"},
+        )
+        assert rej_decision.status_code == 200
+        assert "Document deletion cancelled." in rej_decision.text
+        assert len(delete_calls) == 0
+        assert len(get_documents(thread_id=t_reject, user_id=user_id)) == 1
+
+        # 3. Approve -> must execute delete_uploaded_document exactly once.
+        app_stream = client.post(
+            "/chat/stream",
+            json={
+                "message": "Prepare a request to delete agentdesk_rag_test_document.pdf. Ask for my approval before executing.",
+                "thread_id": t_approve,
+            },
+        )
+        assert app_stream.status_code == 200
+        assert '"status": "approval_required"' in app_stream.text
+
+        app_pending = client.get(
+            f"/conversations/{t_approve}/pending-approval"
+        ).json()["pending_approval"]
+        assert app_pending is not None
+
+        app_decision = client.post(
+            f"/approvals/{app_pending['id']}/decision",
+            json={"thread_id": t_approve, "decision": "approved"},
+        )
+        assert app_decision.status_code == 200
+        assert "Document deleted." in app_decision.text
+        assert len(delete_calls) == 1
+        assert get_documents(thread_id=t_approve, user_id=user_id) == []
+
+        # Duplicate approve must return 409 and not re-execute.
+        dup_decision = client.post(
+            f"/approvals/{app_pending['id']}/decision",
+            json={"thread_id": t_approve, "decision": "approved"},
+        )
+        assert dup_decision.status_code == 409
+        assert len(delete_calls) == 1
+
+        # Unused variable check avoidance
+        assert doc_plain["id"]
+
