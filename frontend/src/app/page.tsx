@@ -189,6 +189,7 @@ export default function Home() {
   const [renameDraft, setRenameDraft] = useState("");
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Inline message editing
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -526,6 +527,7 @@ export default function Home() {
     setPendingApproval(null);
     setApprovalError("");
     setDocError("");
+    setMobileSidebarOpen(false);
   };
 
   // =====================================================
@@ -537,6 +539,7 @@ export default function Home() {
 
     setEditingIndex(null);
     setEditDraft("");
+    setMobileSidebarOpen(false);
 
     try {
       const response = await apiFetch(
@@ -1073,162 +1076,188 @@ export default function Home() {
   }
 
   return (
-    <main className="flex h-screen overflow-hidden bg-[#f5f6fc] p-3">
+    <main className="relative flex h-[100dvh] overflow-hidden bg-[#f5f6fc] p-0 md:p-3">
+
+      {/* MOBILE DRAWER BACKDROP */}
+      {mobileSidebarOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileSidebarOpen(false)}
+          className="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[1px] md:hidden"
+        />
+      )}
 
       {/* SIDEBAR */}
 
       <aside
         className={`${
-          sidebarOpen ? "w-[260px]" : "w-0"
-        } shrink-0 overflow-hidden rounded-l-[24px] border border-white bg-white/75 transition-all duration-300`}
+          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        } ${
+          sidebarOpen ? "md:w-[272px] lg:w-[280px]" : "md:w-0"
+        } fixed inset-y-0 left-0 z-40 h-[100dvh] w-[280px] max-w-[85vw] shrink-0 overflow-hidden rounded-r-[24px] border border-white bg-white/95 shadow-2xl transition-all duration-300 md:static md:z-auto md:h-full md:max-w-none md:translate-x-0 md:rounded-l-[24px] md:rounded-r-none md:bg-white/75 md:shadow-none`}
       >
-        <div className="flex h-full w-[260px] flex-col p-5">
+        <div className="flex h-full w-full flex-col overflow-hidden p-4 md:w-[272px] md:p-4 lg:w-[280px]">
 
           {/* LOGO */}
 
-          <div className="mb-8 flex items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center">
-  <img
-    src="/agentdesk-logo.png"
-    alt="AgentDesk Logo"
-    className="h-full w-full rounded-xl object-contain"
-  />
-</div>
+          <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center md:h-11 md:w-11">
+                <img
+                  src="/agentdesk-logo.png"
+                  alt="AgentDesk Logo"
+                  className="h-full w-full rounded-xl object-contain"
+                />
+              </div>
 
-            <span className="text-xl font-bold tracking-wider">
-              AGENT<span className="text-indigo-600">DESK</span>
-            </span>
-          </div>
-
-          {/* SEARCH */}
-
-          <div className="mb-3 rounded-xl bg-[#e9eafd] px-3 py-2">
-            <input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="⌕ Search chats and messages"
-              aria-label="Search conversations"
-              className="w-full bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-500"
-            />
-          </div>
-
-          {/* SORT */}
-
-          <div className="mb-2 flex items-center justify-between px-1">
-            <span className="text-[11px] text-gray-400">
-              Sort history
-            </span>
-
-            <select
-              value={sortOrder}
-              onChange={(event) =>
-                setSortOrder(
-                  event.target.value as "recent" | "oldest"
-                )
-              }
-              className="rounded-md border-0 bg-transparent text-xs text-gray-600 outline-none"
-            >
-              <option value="recent">Recent first</option>
-              <option value="oldest">Oldest first</option>
-            </select>
-          </div>
-
-          {/* NEW CHAT */}
-
-          <button
-            onClick={newChat}
-            disabled={loading}
-            className="mb-3 rounded-xl bg-indigo-600 px-4 py-3 text-left text-sm font-medium text-white shadow-md hover:bg-indigo-700 disabled:opacity-50"
-          >
-            ＋ New Chat
-          </button>
-
-          {/* NAVIGATION */}
-
-          <div className="mt-4 space-y-2">
-            <button className="w-full rounded-xl px-4 py-3 text-left text-sm text-gray-600 hover:bg-indigo-50">
-              ▤ Library
-            </button>
-
-            <button className="w-full rounded-xl px-4 py-3 text-left text-sm text-gray-600 hover:bg-indigo-50">
-              ▣ Projects
-            </button>
-          </div>
-
-          {/* DOCUMENTS (RAG) */}
-
-          <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-indigo-900">
-                Documents
+              <span className="text-lg font-bold tracking-wider md:text-xl">
+                AGENT<span className="text-indigo-600">DESK</span>
               </span>
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={docUploading || loading}
-                className="rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(false)}
+              aria-label="Close sidebar"
+              className="rounded-lg border border-indigo-100 bg-white px-2.5 py-1.5 text-sm text-gray-600 hover:bg-indigo-50 md:hidden"
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* SIDEBAR MIDDLE (SEARCH, NAV, DOCS, RECENT CHATS) */}
+
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+
+            {/* SEARCH */}
+
+            <div className="mb-2 shrink-0 rounded-xl bg-[#e9eafd] px-3 py-1.5">
+              <input
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="⌕ Search chats and messages"
+                aria-label="Search conversations"
+                className="w-full bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-500"
+              />
+            </div>
+
+            {/* SORT */}
+
+            <div className="mb-2 flex shrink-0 items-center justify-between px-1">
+              <span className="text-[11px] text-gray-400">
+                Sort history
+              </span>
+
+              <select
+                value={sortOrder}
+                onChange={(event) =>
+                  setSortOrder(
+                    event.target.value as "recent" | "oldest"
+                  )
+                }
+                className="rounded-md border-0 bg-transparent text-xs text-gray-600 outline-none"
               >
-                {docUploading ? "Processing..." : "+ Upload"}
+                <option value="recent">Recent first</option>
+                <option value="oldest">Oldest first</option>
+              </select>
+            </div>
+
+            {/* NEW CHAT */}
+
+            <button
+              onClick={newChat}
+              disabled={loading}
+              className="mb-2 w-full shrink-0 rounded-xl bg-indigo-600 px-3.5 py-2.5 text-left text-sm font-medium text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+            >
+              ＋ New Chat
+            </button>
+
+            {/* NAVIGATION */}
+
+            <div className="grid shrink-0 grid-cols-2 gap-1.5">
+              <button className="rounded-xl px-3 py-2 text-left text-xs font-medium text-gray-600 hover:bg-indigo-50">
+                ▤ Library
+              </button>
+
+              <button className="rounded-xl px-3 py-2 text-left text-xs font-medium text-gray-600 hover:bg-indigo-50">
+                ▣ Projects
               </button>
             </div>
 
-            {docError && (
-              <p role="alert" className="mb-2 text-[11px] text-red-600">
-                {docError}
-              </p>
-            )}
+            {/* DOCUMENTS (RAG) */}
 
-            {documents.length === 0 ? (
-              <p className="text-[11px] text-gray-500">
-                Upload PDF, TXT, or MD files to ask questions about them.
-              </p>
-            ) : (
-              <div className="max-h-28 space-y-1 overflow-y-auto">
-                {documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-white/80 px-2 py-1 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium text-gray-700" title={doc.filename}>
-                        📄 {doc.filename}
-                      </p>
-                      <p className="text-[10px] text-gray-400">
-                        {doc.file_type.toUpperCase()} · {doc.chunk_count} chunks · {doc.status}
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => void deleteDocument(doc.id)}
-                      disabled={loading}
-                      title="Delete document"
-                      className="shrink-0 text-xs text-gray-400 hover:text-red-600 disabled:opacity-40"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
+            <div className="mt-2.5 shrink-0 rounded-xl border border-indigo-100 bg-indigo-50/60 p-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-900">
+                  Documents
+                </span>
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={docUploading || loading}
+                  className="rounded-md bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {docUploading ? "Processing..." : "+ Upload"}
+                </button>
               </div>
-            )}
-          </div>
 
-          {/* CHAT HISTORY HEADER */}
+              {docError && (
+                <p role="alert" className="mb-1.5 text-[11px] text-red-600">
+                  {docError}
+                </p>
+              )}
 
-          <div className="mb-3 mt-9 flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-              Recent Chats
-            </p>
+              {documents.length === 0 ? (
+                <p className="text-[11px] leading-snug text-gray-500">
+                  Upload PDF, TXT, or MD files to ask questions about them.
+                </p>
+              ) : (
+                <div className="max-h-24 space-y-1 overflow-x-hidden overflow-y-auto">
+                  {documents.map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-white/80 px-2 py-1 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-gray-700" title={doc.filename}>
+                          📄 {doc.filename}
+                        </p>
+                        <p className="truncate text-[10px] text-gray-400">
+                          {doc.file_type.toUpperCase()} · {doc.chunk_count} chunks · {doc.status}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => void deleteDocument(doc.id)}
+                        disabled={loading}
+                        title="Delete document"
+                        className="shrink-0 text-xs text-gray-400 hover:text-red-600 disabled:opacity-40"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
-            <button
-              onClick={() => void loadConversations()}
-              className="text-xs text-gray-400 hover:text-indigo-600"
-              title="Refresh conversations"
-            >
-              ↻
-            </button>
-          </div>
+            {/* CHAT HISTORY HEADER */}
 
-          {/* CONVERSATION LIST */}
+            <div className="mb-1.5 mt-3 flex shrink-0 items-center justify-between px-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                Recent Chats
+              </p>
 
-          <div className="flex-1 space-y-1 overflow-y-auto">
+              <button
+                onClick={() => void loadConversations()}
+                className="text-xs text-gray-400 hover:text-indigo-600"
+                title="Refresh conversations"
+              >
+                ↻
+              </button>
+            </div>
+
+            {/* CONVERSATION LIST */}
+
+            <div className="min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto pr-0.5 pb-1">
 
             {sidebarError && (
               <div
@@ -1324,10 +1353,11 @@ export default function Home() {
               </div>
             )}
           </div>
+          </div>
 
           {/* SIDEBAR FOOTER */}
 
-          <div className="rounded-xl bg-indigo-50 p-3">
+          <div className="mt-3 shrink-0 rounded-xl bg-indigo-50 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:mt-0 md:pb-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-indigo-900">
@@ -1355,30 +1385,40 @@ export default function Home() {
 
       {/* MAIN CHAT AREA */}
 
-      <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-r-[24px] border border-white bg-gradient-to-br from-[#edf4fb] via-[#f1efff] to-[#eadbfa]">
+      <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-none border border-white bg-gradient-to-br from-[#edf4fb] via-[#f1efff] to-[#eadbfa] md:rounded-r-[24px]">
 
         {/* HEADER */}
 
-        <header className="flex h-[76px] shrink-0 items-center justify-between px-6 md:px-10">
-          <div className="flex items-center gap-4">
+        <header className="flex h-[64px] shrink-0 items-center justify-between gap-2 px-3 sm:px-6 md:h-[76px] md:px-10">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
             <button
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="rounded-lg border border-white bg-white/50 px-3 py-2 text-gray-600 hover:bg-white"
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined" && window.innerWidth < 768) {
+                  setMobileSidebarOpen((prev) => !prev);
+                } else {
+                  setSidebarOpen((prev) => !prev);
+                }
+              }}
+              aria-label="Toggle sidebar"
+              className="shrink-0 rounded-lg border border-white bg-white/50 px-3 py-2 text-gray-600 hover:bg-white"
             >
               ☰
             </button>
 
-            <div className="flex items-center gap-2">
-  <img
-    src="agentdesk-logo.png"
-    alt="AgentDesk"
-    className="h-12 w-12 rounded-md object-contain"
-  />
-  <span>AgentDesk</span>
-</div>
+            <div className="flex min-w-0 items-center gap-2">
+              <img
+                src="agentdesk-logo.png"
+                alt="AgentDesk"
+                className="h-9 w-9 shrink-0 rounded-md object-contain md:h-12 md:w-12"
+              />
+              <span className="truncate text-sm font-medium md:text-base">
+                AgentDesk
+              </span>
+            </div>
           </div>
 
-          <button className="rounded-full border border-white bg-white/50 px-5 py-2 text-sm text-gray-600 hover:bg-white">
+          <button className="shrink-0 rounded-full border border-white bg-white/50 px-3.5 py-1.5 text-xs text-gray-600 hover:bg-white md:px-5 md:py-2 md:text-sm">
             ↗ Share
           </button>
         </header>
@@ -1387,30 +1427,30 @@ export default function Home() {
 
         <div
           ref={chatContainerRef}
-          className="flex flex-1 flex-col overflow-y-auto px-5"
+          className="flex flex-1 flex-col overflow-x-hidden overflow-y-auto px-3 sm:px-5"
         >
 
           {/* WELCOME SCREEN */}
 
           {messages.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center pb-8">
-              <div className="mb-5 flex h-40 w-40 items-center justify-center">
-  <img
-    src="/agentdesk-logo.png"
-    alt="AgentDesk AI Mascot"
-    className="h-full w-full object-contain drop-shadow-xl"
-  />
-</div>
+            <div className="flex flex-1 flex-col items-center justify-center py-3 md:pb-8 md:pt-0">
+              <div className="mb-3 flex h-20 w-20 items-center justify-center sm:mb-5 sm:h-32 sm:w-32 md:h-40 md:w-40">
+                <img
+                  src="/agentdesk-logo.png"
+                  alt="AgentDesk AI Mascot"
+                  className="h-full w-full object-contain drop-shadow-xl"
+                />
+              </div>
 
-              <h1 className="text-center text-3xl font-semibold text-gray-900 md:text-4xl">
+              <h1 className="text-center text-xl font-semibold text-gray-900 sm:text-3xl md:text-4xl">
                 How can I help you today?
               </h1>
 
-              <p className="mt-3 text-center text-sm text-gray-500">
+              <p className="mt-1.5 text-center text-xs text-gray-500 sm:mt-3 sm:text-sm">
                 Ask anything. Explore ideas. Build something amazing.
               </p>
 
-              <div className="mt-9 flex max-w-2xl flex-wrap justify-center gap-3">
+              <div className="mt-5 grid w-full max-w-sm grid-cols-2 gap-2 sm:mt-9 sm:flex sm:max-w-2xl sm:flex-wrap sm:justify-center sm:gap-3">
                 {[
                   "Research a topic",
                   "Write some code",
@@ -1420,7 +1460,7 @@ export default function Home() {
                   <button
                     key={item}
                     onClick={() => setMessage(item)}
-                    className="rounded-full border border-white bg-white/55 px-4 py-3 text-xs text-gray-600 shadow-sm transition hover:-translate-y-1 hover:bg-white"
+                    className="rounded-full border border-white bg-white/55 px-3 py-2 text-[11px] text-gray-600 shadow-sm transition hover:-translate-y-1 hover:bg-white sm:px-4 sm:py-3 sm:text-xs"
                   >
                     ✧ {item}
                   </button>
@@ -1431,7 +1471,7 @@ export default function Home() {
 
             /* CHAT MESSAGES */
 
-            <div className="mx-auto w-full max-w-3xl flex-1 space-y-6 py-10">
+            <div className="mx-auto w-full max-w-3xl flex-1 space-y-5 py-6 md:space-y-6 md:py-10">
               {messages.map((item, index) => (
                 <div
                   key={index}
@@ -1441,19 +1481,19 @@ export default function Home() {
                       : "justify-start"
                   }`}
                 >
-                  <div className="max-w-[90%]">
+                  <div className="min-w-0 max-w-[92%] sm:max-w-[90%]">
                     <div
-                      className={`rounded-2xl px-5 py-4 text-sm leading-7 shadow-sm ${
+                      className={`rounded-2xl px-4 py-3 text-sm leading-7 shadow-sm sm:px-5 sm:py-4 ${
                         item.role === "user"
-                          ? "whitespace-pre-wrap rounded-br-sm bg-indigo-600 text-white"
-                          : "min-w-0 rounded-bl-sm border border-white bg-white/80 text-gray-800"
+                          ? "whitespace-pre-wrap break-words rounded-br-sm bg-indigo-600 text-white"
+                          : "min-w-0 break-words rounded-bl-sm border border-white bg-white/80 text-gray-800"
                       }`}
                     >
                       {/* USER MESSAGE */}
 
                       {item.role === "user" ? (
                         editingIndex === index ? (
-                          <div className="w-full min-w-[280px] space-y-3">
+                          <div className="w-full min-w-0 space-y-3 sm:min-w-[280px]">
                             <textarea
                               autoFocus
                               value={editDraft}
@@ -1652,8 +1692,8 @@ export default function Home() {
                             <div className="mt-3 space-y-2">
                               {toolStatus && (
                                 <div className="flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
-                                  <span className="h-2 w-2 animate-pulse rounded-full bg-indigo-500" />
-                                  <span>{toolStatus}</span>
+                                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
+                                  <span className="min-w-0 break-words">{toolStatus}</span>
                                 </div>
                               )}
                               <TypingIndicator />
@@ -1712,12 +1752,12 @@ export default function Home() {
 
           {pendingApproval && (
             <div className="mx-auto mb-4 w-full max-w-3xl rounded-2xl border border-amber-300 bg-amber-50/95 p-4 shadow-md">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="rounded-full bg-amber-200 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
                     Approval Required
                   </span>
-                  <span className="text-xs font-mono text-amber-800">
+                  <span className="break-all font-mono text-xs text-amber-800">
                     {pendingApproval.tool_name}
                   </span>
                 </div>
@@ -1742,7 +1782,7 @@ export default function Home() {
                 </p>
               )}
 
-              <div className="mt-3 flex items-center justify-end gap-2">
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
                 <button
                   onClick={() => void submitApprovalDecision("rejected")}
                   disabled={approvalSubmitting || loading}
@@ -1763,7 +1803,7 @@ export default function Home() {
 
           {/* MESSAGE INPUT */}
 
-          <div className="sticky bottom-5 mx-auto w-full max-w-3xl pb-3">
+          <div className="sticky bottom-0 mx-auto w-full max-w-3xl shrink-0 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:bottom-5 md:pt-0 md:pb-3">
             <input
               ref={fileInputRef}
               type="file"
@@ -1777,11 +1817,11 @@ export default function Home() {
                 event.target.value = "";
               }}
             />
-            <div className="flex items-center gap-3 rounded-[28px] border border-white bg-white/80 p-3 shadow-xl shadow-indigo-100/60 backdrop-blur-xl">
+            <div className="flex items-center gap-2 rounded-[24px] border border-white bg-white/80 p-2 shadow-xl shadow-indigo-100/60 backdrop-blur-xl sm:gap-3 sm:p-3 md:rounded-[28px]">
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={docUploading || loading}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-2xl text-gray-600 shadow-sm hover:bg-indigo-50 disabled:opacity-40"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-2xl text-gray-600 shadow-sm hover:bg-indigo-50 disabled:opacity-40 sm:h-10 sm:w-10"
                 title="Upload document (PDF, TXT, MD)"
               >
                 +
@@ -1801,7 +1841,7 @@ export default function Home() {
                 }}
                 disabled={loading}
                 placeholder="Ask AgentDesk anything..."
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-gray-400"
+                className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-gray-400 sm:text-sm"
               />
 
               <button
@@ -1814,7 +1854,7 @@ export default function Home() {
                 }}
                 disabled={!loading && !message.trim()}
                 title={loading ? "Stop generating" : "Send message"}
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition sm:h-10 sm:w-10 ${
                   loading
                     ? "bg-red-500 hover:bg-red-600"
                     : "bg-indigo-600 hover:bg-indigo-700"
@@ -1824,7 +1864,7 @@ export default function Home() {
               </button>
             </div>
 
-            <p className="mt-3 text-center text-[11px] text-gray-400">
+            <p className="mt-2 text-center text-[10px] text-gray-400 sm:mt-3 sm:text-[11px]">
               AgentDesk AI can make mistakes. Verify important information.
             </p>
           </div>
@@ -1867,11 +1907,36 @@ function ConversationItem({
   const title = conversation[1] || "New Chat";
   const isPinned = Boolean(conversation[4]);
   const isActive = threadId === id;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(event.target as Node)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [menuOpen]);
 
   return (
     <div
-      className={`group rounded-lg px-2 py-2 ${
-        isActive ? "bg-indigo-100" : "hover:bg-indigo-50"
+      className={`group relative min-w-0 rounded-xl px-2.5 py-2 transition-colors ${
+        isActive ? "bg-indigo-100/90" : "hover:bg-indigo-50/90"
       }`}
     >
       {renamingId === id ? (
@@ -1896,7 +1961,7 @@ function ConversationItem({
           <div className="flex gap-2 text-xs">
             <button
               onClick={() => void renameChat(id)}
-              className="text-indigo-700"
+              className="font-medium text-indigo-700"
             >
               Save
             </button>
@@ -1910,47 +1975,84 @@ function ConversationItem({
           </div>
         </div>
       ) : (
-        <>
+        <div className="flex min-w-0 items-center gap-1.5">
           <button
             onClick={() => switchChat(id)}
             disabled={loading}
             title={title}
-            className={`w-full truncate text-left text-sm ${
-              isActive ? "text-indigo-700" : "text-gray-600"
+            className={`flex min-w-0 flex-1 items-center gap-2 text-left text-[13px] leading-snug ${
+              isActive ? "font-medium text-indigo-800" : "text-gray-700"
             }`}
           >
-            <span className="mr-2">
+            <span className="shrink-0 text-xs">
               {isPinned ? "📌" : "↗"}
             </span>
-            {title}
+            <span className="min-w-0 flex-1 truncate">{title}</span>
           </button>
 
-          <div className="mt-1 flex gap-3 pl-6 opacity-70 transition group-hover:opacity-100">
+          <div ref={menuRef} className="relative shrink-0">
             <button
-              onClick={() => {
-                setRenamingId(id);
-                setRenameDraft(title);
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setMenuOpen((prev) => !prev);
               }}
-              className="text-[10px] text-gray-500 hover:text-indigo-600"
+              aria-label={`Actions for ${title}`}
+              aria-expanded={menuOpen}
+              className={`rounded-md px-1.5 py-0.5 text-xs text-gray-500 transition hover:bg-white/80 hover:text-indigo-700 ${
+                menuOpen || isActive
+                  ? "opacity-100"
+                  : "opacity-75 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+              }`}
             >
-              Rename
+              ⋯
             </button>
 
-            <button
-              onClick={() => void togglePin(conversation)}
-              className="text-[10px] text-gray-500 hover:text-indigo-600"
-            >
-              {isPinned ? "Unpin" : "Pin"}
-            </button>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full z-30 mt-1 w-28 rounded-xl border border-indigo-100 bg-white p-1 shadow-lg"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setRenamingId(id);
+                    setRenameDraft(title);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-indigo-50 hover:text-indigo-700"
+                >
+                  Rename
+                </button>
 
-            <button
-              onClick={() => void removeChat(conversation)}
-              className="text-[10px] text-gray-500 hover:text-red-600"
-            >
-              Delete
-            </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void togglePin(conversation);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-indigo-50 hover:text-indigo-700"
+                >
+                  {isPinned ? "Unpin" : "Pin"}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void removeChat(conversation);
+                  }}
+                  className="block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-red-600 hover:bg-red-50"
+                >
+                  Delete
+                </button>
+              </div>
+            )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );
